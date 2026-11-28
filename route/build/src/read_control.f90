@@ -700,6 +700,8 @@ CONTAINS
    case('<bypass_routing_option>'); bypass_routing_option = trim(cData)                        ! routing bypass option: direct_in_place, direct_to_outlet, none
    case('<correct_area>');          read(cData,*,iostat=io_error) correct_area                 ! logical flag: area correction between model and coupler areas.
    case('<ice_runoff>');            read(cData,*,iostat=io_error) ice_runoff                   ! logical flag: true => ice sent to coupler separately from liquid, otherwise combined with liquid
+   ! To to removed
+   case('<param_nml>');             write(iulog,'(a)') 'param_nml is removed from control file'
 
    ! if not in list then keep going
    case default

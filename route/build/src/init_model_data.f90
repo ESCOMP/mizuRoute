@@ -131,7 +131,6 @@ CONTAINS
 
   USE public_var,          ONLY: ancil_dir
   USE public_var,          ONLY: input_dir
-  USE public_var,          ONLY: param_nml
   USE public_var,          ONLY: gageMetaFile
   USE public_var,          ONLY: outputAtGage
   USE public_var,          ONLY: qmodOption        ! option for streamflow modification (DA)
