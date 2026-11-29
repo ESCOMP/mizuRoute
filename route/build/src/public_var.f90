@@ -207,7 +207,7 @@ MODULE public_var
   real(dp)             ,public    :: diff                 = 5000._dp        ! diffusivity [m2/s] for Saint-Venant equation
   real(dp)             ,public    :: mann_n               = 0.05            ! manning's roughness coefficient [-]
   real(dp)             ,public    :: wscale               = 0.001_dp        ! scaling factor for river width [-]
-  real(dp)             ,public    :: dscale               = 0.000045_dp     ! scaling factor for river bankful depth [-]
+  real(dp)             ,public    :: dscale               = 0.000045        ! scaling factor for river bankful depth [-]
   real(dp)             ,public    :: floodplainSlope      = 1000            ! floodplain down slope h:v=slope:1 [-]
   real(dp)             ,public    :: high_depth           = 100000._dp      ! very high river bankful depth [m]
 
