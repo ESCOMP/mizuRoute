@@ -1,0 +1,124 @@
+! Reusable case template. Adjust settings in the run control for individual tests.
+! ****************************************************************************************************************************
+! ****************************************************************************************************************************
+! ***** DEFINITION OF MODEL CONTROL INFORMATION ******************************************************************************
+! ****************************************************************************************************************************
+! ****************************************************************************************************************************
+! Note: lines starting with "!" are treated as comment lines -- there is no limit on the number of comment lines.
+!    lines starting with <xxx> are read till "!"
+!       Do not inclue empty line without !
+!
+!       Followings are example of control options.  if valid variables are inserted, they are default values.
+!       
+!       Compatible with v3.0.0 
+!
+! ****************************************************************************************************************************
+! RUN CONTROL
+! --------------------------
+<case_name>             HDMA_lake_global                                 ! simulation name - used for output netcdf name 
+<sim_start>             2000-01-01                                       ! time of simulation start (year-month-day)
+<sim_end>               2000-12-31                                       ! time of simulation end (year-month-day)
+<restart_write>         monthly                                          ! restart write option. monthly, daily, annual, never, last, specified (need to specify date with <restart_date> 
+<fname_state_in>        coldstart                                        ! filename for the channel states
+<is_lake_sim>           T                                                ! identifies the lake simulation is ON
+<newFileFrequency>      monthly                                          ! output netcdf frequency. daily, monthly, yearly, single
+<outputFrequency>       daily                                            ! output frequency (integer for multiple of simulation time step or daily, monthly or yearly) 
+<continue_run>          F                                                !
+<dt_qsim>               86400                                            ! time interval [sec] of the runoff
+<gageMetaFile>          D17_925.HDMA.meta.csv                            ! gauge meta data (csv format): gauge_id, reach_id, lat, lon
+<outputAtGage>          F                                                !
+<LakeInputOption>       2                                                ! fluxes for lake simulation; 0->evaporation+precipitation (default), 1->runoff, 2->evaporation+precipitation+runoff
+! ****************************************************************************************************************************
+! ROUTE options
+! --------------------------
+<route_opt>             12345                                              ! option for routing schemes 1->IRF, 2->KWT, 3->KW, 4->MC, 5->DW otherwise error 
+<doesBasinRoute>        1                                                ! basin routing?  0-> no, 1-> basin UH
+<hw_drain_point>        1                                                ! runoff pour point in reach. 1->top, 2->bottom 
+<floodplain>            T                                                !
+!<min_length_route>      100                                             !
+<lakeRegulate>          T                                                ! logical: F -> turn all the lakes into natural (lakeType=1) regardless of lakeModelType defined individually. T (default)
+! ****************************************************************************************************************************
+! output options
+! --------------------------
+<histTimeStamp_offset>  0                                            ! time stamp offset [second] from a start of time step
+<basRunoff>             F                                            ! output variable option
+<instRunoff>            F                                            ! output variable option
+<dlayRunoff>            F                                            ! output variable option
+<sumUpstreamRunoff>     F                                            ! output variable option
+<IRFroutedRunoff>       T                                            ! output variable option
+<KWTroutedRunoff>       T                                            ! output variable option
+<KWroutedRunoff>        T                                            ! output variable option
+<MCroutedRunoff>        T                                            ! output variable option
+<DWroutedRunoff>        T                                            ! output variable option
+<IRFvolume>             T                                            ! output variable option
+<KWTvolume>             T                                            ! output variable option
+<KWvolume>              T                                            ! output variable option
+<MCvolume>              T                                            ! output variable option
+<DWvolume>              T                                            ! output variable option
+<outputInflow>          F                                            ! output variable option
+! ****************************************************************************************************************************
+! DEFINE DIRECTORIES
+! --------------------------
+<ancil_dir>             ./ancillary_data/                            ! directory containing ancillary data (river segment data
+<input_dir>             ./input/                                     ! directory containing input data
+<output_dir>            ./output/                                    ! directory containing output data
+! ****************************************************************************************************************************
+! DEFINE FINE NAME AND DIMENSIONS
+! ---------------------------------------
+<fname_ntopOld>         Network_topology_HDMA_HydroLake_v5.nc        ! name of netCDF containing river segment data
+<dname_sseg>            seg                                          ! dimension name of the stream segments
+<dname_nhru>            hru                                          ! dimension name of the HRUs
+! ****************************************************************************************************************************
+! DEFINE DESIRED VARIABLES FOR THE NETWORK TOPOLOGY
+! ---------------------------------------------------------
+<seg_outlet>            -9999                                        ! seg_id of outlet streamflow segment -9999 for all segments
+! ****************************************************************************************************************************
+! DEFINE RUNOFF FILE
+! ----------------------------------
+<fname_qsim>            clm50sp_release-clm5.0.20_0.5deg_GSWP3V1_LakeEvap_2000.clm2.*.nc    ! list of input netCDF names 
+<vname_qsim>            QRUNOFF                                                             ! name of HRU runoff variable
+<vname_evapo>           QRUNOFF                                                             ! name of HRU evaporation variable
+<vname_precip>          QRUNOFF                                                             ! name of HRU precipitation variable
+<vname_time>            time                                                                ! name of time variable in the runoff file
+<dname_time>            time                                                                ! name of time dimension
+<dname_xlon>            lon                                                                 ! name of x(j) dimension
+<dname_ylat>            lat                                                                 ! name of y(i) dimension
+<units_qsim>            mm/s                                                                ! units of runoff
+<dt_ro>                 86400                                                               ! time interval of the runoff
+! ****************************************************************************************************************************
+! DEFINE RUNOFF MAPPING FILE
+! ----------------------------------
+<is_remap>              T                                                   ! logical whether or not runnoff needs to be mapped to river network HRU
+<fname_remap>           spatialweights_cru360x720_to_HDMA_lake_v1_360.nc    ! name of netCDF containing poly-poly mapping data
+<vname_hruid_in_remap>  polyid                                              ! name of variable contating areal weights of runoff HRUs within each river network HRU
+<vname_weight>          weight                                              ! name of variable contating areal weights of runoff HRUs within each river network HRU
+<vname_num_qhru>        overlaps                                            ! name of variable containing numbers of runoff HRUs within each river network HRU
+<vname_i_index>         i_index                                             ! name of xlon index
+<vname_j_index>         j_index                                             ! name of ylat index
+<dname_hru_remap>       polyid                                              ! name of hru dimension name
+<dname_data_remap>      data                                                ! name of data dimension name
+! ****************************************************************************************************************************
+! Spatially constant parameter Namelist name
+! ---------------------------
+<param_nml>             param.nml.default                            ! namelist parameters
+! ****************************************************************************************************************************
+! Dictionary to map variable names
+! ---------------------------
+<varname_area>             Basin_Area                                ! name of variable holding hru area
+<varname_length>           Length                                    ! name of variable holding segment length
+<varname_slope>            Slope                                     ! name of variable holding segment slope
+<varname_HRUid>            hruid                                     ! name of variable holding HRU id
+<varname_hruSegId>         hru_seg_id                                ! name of variable holding the stream segment below each HRU
+<varname_segId>            seg_id                                    ! name of variable holding the ID of each stream segment
+<varname_downSegId>        Tosegment                                 ! name of variable holding the ID of the next downstream segment
+<varname_D03_S0>           S_0                                       ! Maximum lake volume (for Doll 2003 parametrisation)
+<varname_D03_MaxStorage>   S_max                                     ! Maximum lake volume (for Doll 2003 parametrisation)
+<varname_D03_Coefficient>  Coeff                                     ! name of varibale holding the coefficnet of stage-discharge relatioship for lake
+<varname_D03_Power>        power                                     ! name of varibale holding the coefficnet of stage-discharge relatioship for lake
+<varname_islake>           lake                                      ! name of variable holding the islake flage (1=lake, 0=reach)
+<varname_lakeModelType>    lake_type                                 ! name of varibale holding lake type (0=endo, 1=Doll, 2=Hanasaki, 3=HYPE)
+! ****************************************************************************************************************************
+! PIO netcdf type 
+! ---------------------------
+<pio_netcdf_type>       pnetcdf                                       ! pnetcdf or netcdf 
+! ****************************************************************************************************************************

@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Set up local mizuRoute regression inputs and run storage."""
+import argparse
+from fnmatch import fnmatchcase
+import os
+from pathlib import Path
+from tempfile import TemporaryFile
+
+from workflow import ROOT, configured_directory, entry, read, runs_directory
+
+
+def relative_path(value):
+    path = Path(value)
+    if path.is_absolute() or '..' in path.parts:
+        raise ValueError(f'Use a relative dataset or case path: {value}')
+    return path
+
+
+def plan_link(link, target, pending, errors):
+    if not link.parent.resolve().is_relative_to(ROOT):
+        errors.append(f'Link parent is outside the checkout: {link.parent}')
+    elif not os.path.lexists(link):
+        pending.append((link, target))
+    elif not (link.is_symlink() and link.resolve() == target.resolve()):
+        errors.append(f'Conflicting path: {link} (expected a link to {target})')
+
+
+def setup(case_names, cases):
+    errors = []
+    pending = []
+    roots = {}
+    for name in case_names:
+        path = ROOT / 'cases' / relative_path(name)
+        case = cases[name]
+        assets = set(case['assets']) | {case['control_template']}
+        for variant in case.get('variants', {}).values():
+            assets.update(variant.get('assets', []))
+            if 'control_template' in variant:
+                assets.add(variant['control_template'])
+        for asset in sorted(assets):
+            link = path / relative_path(asset)
+            matches = [rule for pattern, rule in case.get('data_links', {}).items() if fnmatchcase(asset, pattern)]
+            if len(matches) > 1:
+                errors.append(f'Multiple data link rules match {name}/{asset}.')
+            elif not matches:
+                if not link.is_file():
+                    errors.append(f'Missing case file: {link}')
+            else:
+                rule, = matches
+                root_name = rule['root']
+                if root_name not in roots:
+                    roots[root_name] = configured_directory(root_name)
+                    if roots[root_name] is None:
+                        errors.append(f'Set {root_name} in mizuRoute.env.')
+                if roots[root_name] is None:
+                    continue
+                relative = rule['path'] if 'path' in rule else Path(rule['directory']) / link.name
+                target = roots[root_name] / relative_path(relative)
+                if not target.is_file():
+                    errors.append(f'Missing dataset for {name}/{asset}: {target}')
+                else:
+                    plan_link(link, target, pending, errors)
+
+    run_root = runs_directory()
+    run_link = ROOT / 'runs'
+    if run_root != run_link:
+        plan_link(run_link, run_root, pending, errors)
+    catalog = ROOT / 'manifests/baselines.json'
+    example = catalog.with_name('baselines.json.example')
+    if os.path.lexists(catalog):
+        read(catalog)['baselines']
+        catalog_contents = None
+    else:
+        catalog_contents = example.read_text()
+    if errors:
+        raise ValueError('Setup needs attention:\n  ' + '\n  '.join(errors))
+
+    run_root.mkdir(parents=True, exist_ok=True)
+    with TemporaryFile(dir=run_root):
+        pass
+
+    for link, target in pending:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            link.symlink_to(target, target_is_directory=link == run_link)
+        except FileExistsError:
+            if not (link.is_symlink() and link.resolve() == target.resolve()):
+                raise ValueError(f'Conflicting path: {link} (expected a link to {target})') from None
+    if catalog_contents is not None:
+        try:
+            with catalog.open('x') as stream:
+                stream.write(catalog_contents)
+        except FileExistsError:
+            read(catalog)['baselines']
+    print(f'Set up {len(case_names)} case(s). Run workspaces: {run_root}')
+
+
+def main():
+    cases = read(ROOT / 'manifests/cases.json')['cases']
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--case', choices=cases, help='Set up one case. Defaults to all cases.')
+    args = parser.parse_args()
+    setup([args.case] if args.case else list(cases), cases)
+
+
+if __name__ == '__main__':
+    entry(main)

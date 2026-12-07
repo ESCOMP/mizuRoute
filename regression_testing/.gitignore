@@ -1,0 +1,7 @@
+/mizuRoute.env
+/runs
+/manifests/baselines.json
+/manifests/baselines.json.tmp
+/manifests/.baselines.lock
+/cases/**/*.nc
+__pycache__/
