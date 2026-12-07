@@ -98,8 +98,10 @@ def setup(case_names, cases):
 def main():
     cases = read(ROOT / 'manifests/cases.json')['cases']
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--case', choices=cases, help='Set up one case. Defaults to all cases.')
+    parser.add_argument('--case', metavar='NAME', help='Set up one case. Defaults to all cases.')
     args = parser.parse_args()
+    if args.case is not None and args.case not in cases:
+        raise ValueError(f'Unknown case {args.case!r}. See manifests/cases.json for available cases.')
     setup([args.case] if args.case else list(cases), cases)
 
 
