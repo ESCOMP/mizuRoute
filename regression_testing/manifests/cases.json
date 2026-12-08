@@ -320,9 +320,9 @@
           "root": "MAPPING_DIR",
           "path": "NHDPlus2/mapping/spatialweights_livneh6km_NHDPlus2_mod.nc"
         },
-        "input/Livneh_L14_CONUS.hist.total_runoff.1951.nc": {
-          "root": "NHDPLUS_RUNOFF_DIR",
-          "path": "Livneh_L14_CONUS.hist.total_runoff.1951_d0.nc"
+        "input/*.nc": {
+          "root": "RUNOFF_DIR",
+          "directory": "livneh_L14"
         }
       }
     }
