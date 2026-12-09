@@ -1,6 +1,9 @@
 # mizuRoute regression testing
 
+Start with the [Quickstart](QUICKSTART.md) to run and compare the `GF_conus` example.
+
 This document provides detailed mizuRoute regression test workflow.
+
 Use this workflow to check whether a `route_runoff` executable reproduces approved results for a mizuRoute test case.
 The baseline is the approved output from a tagged release. Run the same case with the executable you want to test,
 then compare its NetCDF output with the baseline. See the [mizuRoute release tags](https://github.com/ESCOMP/mizuRoute/tags).
