@@ -197,14 +197,13 @@ def _create_control_files(case, caseroot, srcroot, confdir, inst_string, nmlgen,
 
     dt_qsim = int(86400 // int(config['rof_ncpl']))
     #----------------------------------------------------
-    # Set control values that we get from CESM
+    # Set default control values that we get from CESM
     #----------------------------------------------------
     ctl.set( "case_name", casename )
     ctl.set( "output_dir", "./" )
     ctl.set( "input_dir", rundir+"/" )
     ctl.set( "ancil_dir", ancil_dir )
     ctl.set( "fname_ntopOld", fname_ntopOld )
-    nmlgen.set_value( "fname_ntopold", value=os.path.join( ancil_dir, fname_ntopOld ) )
     ctl.set( "dt_qsim", dt_qsim )
     ctl.set( "dname_sseg", dname_sseg )
     ctl.set( "dname_nhru", dname_nhru )
@@ -266,11 +265,14 @@ def _create_control_files(case, caseroot, srcroot, confdir, inst_string, nmlgen,
     elif has_user_control:
         case_user_vars = mizuRoute_control.from_control( case_user_file_control, allowEmpty=True )
 
+    # overwrite default control values with user provided vallues through user_nl_mizuroute_control
     if case_user_vars is not None:
         for element in case_user_vars.get_elmList():
             value = case_user_vars.get( element )
             expect( ctl.get(element) != "UNSET", "Element in the user control file is NOT in the template control file: "+element )
             ctl.set( element, value )
+    # updating mizuroute.input_data_list
+    nmlgen.set_value( "fname_ntopold", value=os.path.join( ancil_dir, ctl.get("fname_ntopOld")))
 
     #----------------------------------------------------
     # Write output files
