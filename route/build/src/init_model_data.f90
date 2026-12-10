@@ -134,6 +134,7 @@ CONTAINS
   USE public_var,          ONLY: gageMetaFile
   USE public_var,          ONLY: outputAtGage
   USE public_var,          ONLY: qmodOption        ! option for streamflow modification (DA)
+  USE globalData,          ONLY: masterproc        ! root proc logical
   USE popMetadat_module,   ONLY: popMetadat        ! populate metadata
   USE read_control_module, ONLY: read_control      ! read the control file
   USE process_gage_meta,   ONLY: read_gage_meta    ! process gauge metadata
@@ -148,10 +149,12 @@ CONTAINS
 
   ierr=0; message='init_model/'
 
-  write(iulog,'(A)') '!!!!!!! WARNINIG !!!!!!!!!'
-  write(iulog,'(A)') 'namelist (default name: param.nml.default) including spatially constant parameters has been removed.'
-  write(iulog,'(A)') 'Those parameters can be defined in control file now.'
-  write(iulog,'(A)') 'If not defined in control file, default values defined in public.90 are used.'
+  if (masterproc) then
+    write(iulog,'(A)') '!!!!!!! WARNINIG !!!!!!!!!'
+    write(iulog,'(A)') 'namelist (default name: param.nml.default) including spatially constant parameters has been removed.'
+    write(iulog,'(A)') 'Those parameters can be defined in control file now.'
+    write(iulog,'(A)') 'If not defined in control file, default values defined in public.90 are used.'
+  end if
 
   call popMetadat(ierr,cmessage)
   if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
