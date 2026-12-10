@@ -180,6 +180,11 @@ def _create_control_files(case, caseroot, srcroot, confdir, inst_string, nmlgen,
        expect( False, f"mizuRoute does NOT know about this grid: {config['rof_grid']}" )
 
     #----------------------------------------------------
+    # Initialize namelist defaults
+    #----------------------------------------------------
+    nmlgen.init_defaults([], {}, skip_entry_loop=True)
+
+    #----------------------------------------------------
     # Check for incompatible options.
     #----------------------------------------------------
 
