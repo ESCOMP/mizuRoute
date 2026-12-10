@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 # pylint: disable=too-many-arguments,too-many-locals,too-many-branches,too-many-statements
 ####################################################################################
-def _create_control_files(case, caseroot, srcroot, confdir, inst_string, infile, nmlgen, ctl):
+def _create_control_files(case, caseroot, srcroot, confdir, inst_string, nmlgen, ctl):
 ####################################################################################
     """Write out the input configuration file for mizuRoute
 
@@ -180,11 +180,6 @@ def _create_control_files(case, caseroot, srcroot, confdir, inst_string, infile,
        expect( False, f"mizuRoute does NOT know about this grid: {config['rof_grid']}" )
 
     #----------------------------------------------------
-    # Initialize namelist defaults
-    #----------------------------------------------------
-    nmlgen.init_defaults(infile, config, skip_default_for_groups="data_files",)
-
-    #----------------------------------------------------
     # Check for incompatible options.
     #----------------------------------------------------
 
@@ -208,7 +203,6 @@ def _create_control_files(case, caseroot, srcroot, confdir, inst_string, infile,
     ctl.set( "dt_qsim", dt_qsim )
     ctl.set( "dname_sseg", dname_sseg )
     ctl.set( "dname_nhru", dname_nhru )
-    ctl.set( "param_nml", "mizuRoute_in" )
     ctl.set( "varname_area", varname_area )
     ctl.set( "varname_length", varname_length )
     ctl.set( "varname_slope", varname_slope )
@@ -277,19 +271,17 @@ def _create_control_files(case, caseroot, srcroot, confdir, inst_string, infile,
     # Write output files
     #----------------------------------------------------
     control_file = os.path.join(confdir, "mizuroute_toml")
-    nml_file = os.path.join(confdir, "mizuRoute_in")
-    write_nml_in_file(case, nmlgen, confdir, nml_file )
+    write_input_data_list_file(case, nmlgen, confdir)
     ctl.write( control_file )
 
 ###############################################################################
-def write_nml_in_file(case, nmlgen, confdir, nml_file):
+def write_input_data_list_file(case, nmlgen, confdir):
 ###############################################################################
     data_list_path = os.path.join(case.get_case_root(), "Buildconf", "mizuroute.input_data_list")
     if os.path.exists(data_list_path):
         os.remove(data_list_path)
 
-    namelist_file = os.path.join(confdir, nml_file)
-    nmlgen.write_output_file(namelist_file, data_list_path=data_list_path, groups=["HSLOPE", "IRF_UH", "KWT"])
+    nmlgen._write_input_files(data_list_path)
 
 ###############################################################################
 def buildnml(case, caseroot, compname):
@@ -328,14 +320,6 @@ def buildnml(case, caseroot, compname):
     if not inst_string_label:
         inst_string_label = "\"\""
 
-    # create control file output infile using user_nl_file as input
-    user_nl_file = os.path.join(caseroot, "user_nl_mizuroute" + inst_string)
-    expect(os.path.isfile(user_nl_file),
-               "Missing required user_nl_file %s " %(user_nl_file))
-    infile = os.path.join(confdir, "control_infile")
-    create_namelist_infile(case, user_nl_file, infile)
-    control_infile = [infile]
-
     # NOTE: User definition *replaces* existing definition.
     files = Files(comp_interface="nuopc")
 
@@ -344,12 +328,12 @@ def buildnml(case, caseroot, compname):
     nmlgen = NamelistGenerator(case, definition_files, files=files)
 
     # create control files
-    _create_control_files(case, caseroot, srcroot, confdir, inst_string, control_infile, nmlgen, ctl)
+    _create_control_files(case, caseroot, srcroot, confdir, inst_string, nmlgen, ctl)
 
     # copy control files to rundir
     if os.path.isdir(rundir):
        for destdir in [rundir, caseroot+"/CaseDocs"]:
-          for nfile in ["mizuroute_toml", "mizuRoute_in" ]:
+          for nfile in ["mizuroute_toml"]:
              file_src = os.path.join(confdir, nfile )
              file_dest = os.path.join(destdir, nfile )
              if inst_string:
