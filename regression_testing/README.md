@@ -1,12 +1,14 @@
 # mizuRoute regression testing
 
-Start with the [Quickstart](QUICKSTART.md) to run and compare the `GF_conus` example.
+The regression testing tools help mizuRoute developers check whether code changes alter simulation results. A test case
+defines the inputs and settings for a simulation. A baseline contains approved outputs for that case from a tagged release.
+The tools compare the NetCDF outputs from the `route_runoff` executable you are testing with the baseline.
 
-This document provides detailed mizuRoute regression test workflow.
+To run a regression test, start with the [Quickstart](QUICKSTART.md). It shows how to run the `GF_conus` case and compare
+its outputs. See the [mizuRoute release tags](https://github.com/ESCOMP/mizuRoute/tags) for available releases.
 
-Use this workflow to check whether a `route_runoff` executable reproduces approved results for a mizuRoute test case.
-The baseline is the approved output from a tagged release. Run the same case with the executable you want to test,
-then compare its NetCDF output with the baseline. See the [mizuRoute release tags](https://github.com/ESCOMP/mizuRoute/tags).
+If you are learning how to run mizuRoute and explore its outputs, start with the Cameo basin testCase in the
+[User's Guide example setups](https://mizuroute.readthedocs.io/en/main/users_guide/testCase.html).
 
 ## 1. Overall workflow
 
@@ -18,9 +20,10 @@ then compare its NetCDF output with the baseline. See the [mizuRoute release tag
 
 ## 2. Before you start
 
-From `regression_testing/`, copy `mizuRoute.env.example` to `mizuRoute.env` and fill in the local settings.
+Work from `regression_testing/`. If you do not have a `mizuRoute.env` file, copy `mizuRoute.env.example` to `mizuRoute.env`.
+Edit `mizuRoute.env` for your environment.
 
-- Set `PBS_ACCOUNT` to the account that should be charged for the jobs.
+- Set `PBS_ACCOUNT` to the account that the Portable Batch System (PBS) job scheduler should charge for the jobs.
 - Set `SOURCE` to the mizuRoute Git checkout. Keep `SOURCE=..` if you’re using the checkout that contains this directory.
 - Set `RUNOFF_DIR` to the directory containing runoff datasets in subdirectories such as `maurer02/` and `clm5_spmip/`.
 - Set `ANCILLARY_DIR` to the directory containing `network/`, which holds the river network topology files.
@@ -35,42 +38,46 @@ Set up the `GF_conus` example case.
 tools/test_setup --case GF_conus
 ```
 
-This creates symbolic links under `cases/GF_conus` that point to the input files specified in `manifests/cases.json`. If `RUNS_DIR` points to another directory, create `runs/` as a link to that directory. If `manifests/baselines.json` is missing, the test_setup creates it with an empty list of approved baselines. Rerun the test_setup script if `manifests/cases.json` and/or `mizuRoute.env` is updated. If it reports a missing dataset or a conflicting path, resolve the reported issue and rerun setup. Run tools/test_setup without --case to set up every case.
+`tools/test_setup` creates symbolic links under `cases/GF_conus/` to the shared input files specified in `manifests/cases.json`.
+If `RUNS_DIR` points to another directory, the command creates `runs/` as a symbolic link to that directory.
+If `manifests/baselines.json` is missing, the command creates an empty baseline catalog at that path.
+
+Rerun setup after you change the case's input paths in `manifests/cases.json` or the dataset paths in `mizuRoute.env`.
+If setup reports a missing dataset or a conflicting path, resolve the issue and rerun it. Run `tools/test_setup` without
+`--case` to set up every case.
 
 ## 3. Generate a baseline simulation
 
-A baseline is a set of approved simulation outputs from a known mizuRoute release and setups. It gives you a reference for checking
-whether a later run of the same test case produces identical results. To generate a baseline output:
+If you need a new baseline, make sure the checkout specified by `SOURCE` contains the release tag. Its `libraries/parallelio`
+checkout must also contain the ParallelIO tag required by that release.
+
+The following command submits one PBS job to build mizuRoute `v3.2.0` and run `GF_conus`. It prints the run directory and
+PBS job ID. Use the run directory to find the validation report and later register the baseline.
 
 ```bash
 tools/run_tests baseline --case GF_conus --tag v3.2.0 --toolchain intel_cray-mpich
 ```
 
-This example runs `GF_conus` with release `v3.2.0` from the checkout set by `SOURCE` in `mizuRoute.env`. `--toolchain` selects
-the compiler and MPI libraries. `intel_cray-mpich` uses Intel Fortran and Cray MPICH and is the default. Use `--toolchain gnu_openmpi`
-for GNU Fortran and Open MPI. Look up the name in [manifests/toolchains.json](manifests/toolchains.json). In this
-file, the `modules` list a collection of modules for a specific toolchain. The PBS script passes the entries to `module load` in the
-order listed.
+Optional arguments include the following.
 
-Other optional arguments:
-
+- Use `--toolchain NAME` to select a compiler and a Message Passing Interface (MPI) library. The default,
+  `intel_cray-mpich`, uses Intel Fortran and Cray MPICH. Use `gnu_openmpi` for GNU Fortran and Open MPI.
+  The `modules` entries in [manifests/toolchains.json](manifests/toolchains.json) specify which modules PBS loads and in what order.
 - Use `--source PATH` to build the release from a different local checkout.
 - Use `--account NAME` to charge the PBS job to a different account.
 - Use `--variant-setting NAME` to choose a [named control setup](#62-define-a-named-control-setup). `--variant` is an alias.
 - Use `--configuration NAME` to set the MPI ranks and OpenMP threads. For example, `--configuration derecho_mpi-32` requests 32
   ranks and one thread per rank on Derecho. This is the baseline default. Find the names under `configurations` in
-  [manifests/cases.json](manifests/cases.json). The settings appear in the `#PBS -l select` line of `job.submit` in run directory and in
+  [manifests/cases.json](manifests/cases.json). The settings appear in the `#PBS -l select` line of `job.submit` in the run directory and in
   `manifest.json`. The configuration name is included in the default run ID.
 - Add `--prepare-only` to inspect the workspace first. Repeat the command without it to submit the staged job.
-- Use `--build-mode debug` for a debug build. The default is `fast` (See makefile in mizuRoute source).
+- Use `--build-mode debug` for a debug build. The mizuRoute makefile defines both build modes. The default is `fast`.
 - The job defaults to the `develop` queue with a 30-minute walltime. Use `--queue main` or `--walltime HH:MM:SS` to change those
   settings.
 
-The command submits one PBS job to build and run the release. It prints the run directory and job ID on a terminal.
-
-The run ID names the workspace under `runs/baselines/<case>/<run-id>/`. The default ID combines the case, release tag, toolchain,
-MPI configuration, and mizuRoute control setup. This example uses `GF_conus_v3.2.0_intel_cray-mpich_derecho_mpi-32_default`. A debug build adds
-`_debug`. Optionally, specify run-id name with `--run-id NAME` to override the default run-id with a different name.
+The baseline run directory is `runs/baselines/<case>/<run-id>/`. The default <run_id> name includes the case, release tag, toolchain,
+parallel configuration, and control setup. This example uses `GF_conus_v3.2.0_intel_cray-mpich_derecho_mpi-32_default`.
+A debug build adds `_debug` to the default ID. Use `--run-id NAME` to choose a different ID.
 
 After the job finishes, open `baseline_validation.json` and check that its status is `PASS`. Review `logs/` before approving
 the run. If the report is missing or shows `FAIL`, check the logs for details. For build and execution details, see the
@@ -97,8 +104,8 @@ such as `GF_conus_v3.2.0_intel_cray-mpich_derecho_mpi-32_default`. See the full 
 ## 4. Prepare and submit a test run
 
 A test run uses the executable you want to check to simulate a case and produce outputs for comparison with an approved baseline.
-From the regression root, run `prepare` to stage the inputs, write the run control file, and create `job.submit`. It prints the
-directory it created.
+From `regression_testing/`, run `tools/run_tests prepare` to stage the inputs, write the run control file, and create
+`job.submit`. The example saves the directory printed by `prepare` in `RUN_DIR`.
 
 ```bash
 RUN_DIR=$(tools/run_tests prepare --case GF_conus --candidate drainage-fix --run-id try-01 \
@@ -147,41 +154,54 @@ Submit the generated script from the directory saved in `RUN_DIR`.
 
 ### 5.1. Compare a finished test run
 
-After the test run finishes, use `tools/compare_outputs` tool to compare the outputs.
+After the test run finishes, make sure `ncdump` and `nccmp` are on `PATH`. Run the comparison from `regression_testing/`.
 
 ```bash
 tools/compare_outputs --run "$RUN_DIR"
 ```
 
-The command prints a summary and saves the full report in `$RUN_DIR/comparison.json`. If all history and restart files match the baseline, the report shows `historical_comparison: PASS`.
-The report can still show `overall: INCOMPLETE` because checks such as restart continuation are pending.
+The command prints a summary and saves the full report in `$RUN_DIR/comparison.json`. In this example, both runs use the
+same MPI rank count. Look for `historical_comparison: PASS` to confirm that all expected history and restart files matched
+the baseline.
 
-The command uses `ncdump` to check the expected NetCDF files and `nccmp` to compare their values, structure, and variable
-attributes against the selected reference. It skips global attributes such as the Git hash. Both netcdf tools must be on `PATH`.
-The report records the commands and per-file differences in `comparison.json`.
+The command uses `ncdump` to validate the test run's NetCDF files. It uses `nccmp` to compare data values, file structure, and
+variable attributes with the baseline. The comparison excludes global attributes such as the Git hash.
 
-When the MPI rank counts differ, the comparison aligns history files by reach and basin ID. It writes a temporary candidate
-file only when the order differs, then runs the same exact checks. Use a Python environment with `netCDF4` and NumPy, such as
-Derecho's `npl-2026b`. The report lists both rank counts and the dimensions reordered for each file.
+When the MPI rank counts differ, the command aligns history files by reach and basin ID. It writes a temporary copy of the test
+output only when the order differs, then applies the same exact comparison. For this comparison, use a Python environment
+with `netCDF4` and NumPy, such as Derecho's `npl-2026b`. The report lists both rank counts and the dimensions reordered for each file.
 
 ### 5.2. Read the comparison report
 
-Open `comparison.json` in the test run directory. The `historical_comparison` field gives the result of comparing the files.
+The `historical_comparison` field summarizes the comparison of history and restart files with the baseline.
 
-- `PASS` means all expected history and restart files matched the reference.
-- `FAIL` means an expected file or mapping was missing, an approved output changed, or a comparison found a difference.
-  Check `file_comparisons` for details.
-- `NOT_VALIDATED` means history files matched and cross-MPI restart comparison is pending. See `history_comparison` and
-  `restart_comparison` for the separate results.
-- `UNCOMPARED` means the test run has no selected reference.
+- `PASS` means all expected history and restart files matched the baseline.
+- `FAIL` means an expected file or filename mapping was missing, an approved baseline file changed, a file differed, or a check
+  could not finish.
+- `NOT_VALIDATED` means the history files matched in a comparison across different MPI rank counts. Restart comparison across
+  different rank counts is pending. See `history_comparison` and `restart_comparison` for the separate results.
+- `UNCOMPARED` means you ran the test without selecting a baseline.
 
-The `execution` and `output_validation` fields record the model exit and file checks. A zero model exit or readable NetCDF headers
-give `NOT_VALIDATED` because full execution and time coverage still need to be checked. `restart_continuation` is `NOT_RUN` while
-split-run restart testing is pending.
+For file-level results, see `file_comparisons`. The data and metadata checks run separately for each file. Each stops at its
+first mismatch, so the diagnostic shows one example of a difference. A passing check covers the entire file. The report
+records each command, its result, and up to 4 KiB from each output stream. It marks truncated diagnostics and distinguishes
+a mismatch from a comparator error.
 
-The `overall` field describes the whole regression test. It is `FAIL` if any recorded check fails. Otherwise it remains
-`INCOMPLETE` in this prototype, even when `historical_comparison` is `PASS`. A command exit code of zero means the checks that ran
-found no failure.
+The report also records the following checks.
+
+- **`execution`** checks whether the model completed as expected. It reports `PASS` when the model and its PBS job both exit with
+  code zero and the model log confirms the configured end time. Either a nonzero exit code or a final logged timestep different
+  from `<sim_end>` gives `FAIL`. Missing evidence, such as an expired PBS job record or a missing final timestep, gives
+  `NOT_VALIDATED`. See `execution_validation` for exit codes, times, and the reason for the result. The report retains the finished
+  PBS job status for later comparisons of the same run.
+- **`output_validation`** reports `PASS` when the test run produced every expected NetCDF file with the required variables
+  and timestamps. The current cases expect daily history records in each monthly file and one timestamp per restart file.
+  This check runs independently of the comparison with the baseline. See `output_errors` if a file fails validation.
+- **`restart_continuation`** would check whether resuming from a saved restart reproduces the corresponding part of a
+  continuous run. This check is pending and currently reports `NOT_RUN`.
+
+The `overall` field is `FAIL` if any recorded check fails. Otherwise, it remains `INCOMPLETE` while restart continuation is pending,
+even when the file comparison passes. A zero exit code from `tools/compare_outputs` means the checks that ran found no failure.
 
 ## 6. Reference and maintenance
 
@@ -206,14 +226,22 @@ under `configurations` in the same file. `tools/register_baseline` updates `base
 
 ### 6.2. Define a named control setup
 
-A named control setup is allowed to change selected settings from a default setting. In `manifests/cases.json`, find the specific case under `cases` and add a name
-under its `variants` object. Create `variants` if needed. In `control_overrides`, list only the settings you want to change and use
-control keys without angle brackets.
+A named control setup changes selected settings from the case's default control template. In `manifests/cases.json`, find
+the case under `cases` and add an entry to its `variants` object. Create the object if needed. In `control_overrides`, list the
+settings you want to change. Write each control key without angle brackets.
 
-For example, add this entry under `cases.GF_conus.variants` to test diffusive wave routing with the downstream pour point without floodplain.
+For example, add `dw-bottom` alongside the existing `dw-top` entry to test diffusive wave routing with the downstream pour
+point and floodplain disabled. After the change, the `cases.GF_conus.variants` object contains both entries.
 
 ```json
-"variants": {
+{
+  "dw-top": {
+    "control_overrides": {
+      "route_opt": 5,
+      "hw_drain_point": 1,
+      "floodplain": "F"
+    }
+  },
   "dw-bottom": {
     "control_overrides": {
       "route_opt": 5,
@@ -224,8 +252,8 @@ For example, add this entry under `cases.GF_conus.variants` to test diffusive wa
 }
 ```
 
-Pass `--case CASE_NAME --variant-setting SETUP_NAME` to select the setup. For this example, use `--case GF_conus --variant-setting dw-bottom`. 
-Use the same setup in `baseline` and `prepare` when comparing runs. The manifest records the choice in `variant`.
+Use `--case GF_conus --variant-setting dw-bottom` to select this setup. Use the same setup in `baseline` and `prepare` when
+comparing runs. The run manifest records the selected setup in `variant`.
 
 ### 6.3. Control settings across releases
 
@@ -247,12 +275,12 @@ Set `removed_in` to the first release without the key. This hypothetical example
 }
 ```
 
-The runner omits the key from `v4.0.0` onward. For an untagged commit, it uses the source reader to see whether the documented
-key is still accepted. The run manifest records the omission without assigning a value. If a case or variant still overrides
+The runner omits the key from `v4.0.0` onward. For an untagged commit, it checks whether the code that reads the
+control file still accepts the key. The run manifest records the omission without assigning a value. If a case or variant still overrides
 the removed key, preparation stops and asks you to remove that override. Renaming a key requires a separate translation rule.
 
 Baseline preparation checks the keys against the tagged source. For a prebuilt candidate, provide `--release-tag vX.Y.Z` to apply
-the release rules, or `--commit COMMIT` to check the actual source reader in the checkout set by `SOURCE`. Pass `--source PATH`
+the release rules, or `--commit COMMIT` to check the code that reads the control file in the checkout set by `SOURCE`. Pass `--source PATH`
 to check a different checkout. When the commit has a release tag, the source check records that tag. A candidate that selects
 an approved reference must identify its own release or source commit.
 Inspect the resolved `settings/run.control` and `control_compatibility` in `manifest.json` before submission.
