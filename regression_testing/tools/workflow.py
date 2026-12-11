@@ -1,11 +1,13 @@
 """Prepare, run, and compare mizuRoute regression tests."""
 import argparse
-from datetime import datetime, timezone
+from calendar import monthrange
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+from selectors import DefaultSelector, EVENT_READ
 import shlex
 import shutil
 import subprocess
@@ -15,6 +17,10 @@ from tempfile import TemporaryDirectory
 from control_compatibility import CONTROL_KEY, git_output, release_version, render_control
 
 ROOT = Path(__file__).resolve().parent.parent
+DIAGNOSTIC_BYTES_PER_STREAM = 4 * 1024
+REPORT_HEADER_BYTES = 1024 * 1024
+OUTPUT_METADATA_BYTES = 1024 * 1024
+MODEL_LOG_TAIL_BYTES = 64 * 1024
 
 def read(path):
     return json.loads(Path(path).read_text())
@@ -73,8 +79,7 @@ def initial_report():
     return {'execution': 'NOT_RUN', 'output_validation': 'NOT_RUN',
             'historical_comparison': 'UNCOMPARED', 'restart_continuation': 'NOT_RUN',
             'overall': 'INCOMPLETE', 'details': [],
-            'limitations': ['Time coverage and expected variables are not yet validated.',
-                            'Restart continuation is not yet implemented.']}
+            'limitations': ['Restart continuation is not yet implemented.']}
 
 def overall(report):
     checks = [report[k] for k in ('execution', 'output_validation', 'historical_comparison', 'restart_continuation')]
@@ -351,7 +356,7 @@ def execute(args):
                          finished_utc=datetime.now(timezone.utc).isoformat())
         write(execution_path, record)
         if report is not None:
-            # A zero process exit alone is not full execution success under specs.md.
+            # The scheduler and model completion are checked after the job finishes.
             report['execution'] = 'NOT_VALIDATED' if result.returncode == 0 else 'FAIL'
             report['details'].append('Model exit code: ' + str(result.returncode))
             report['overall'] = overall(report)
@@ -370,13 +375,110 @@ def execute(args):
             write(report_path, report)
         raise
 
+def capture_diagnostics(command, *, stdout_limit=DIAGNOSTIC_BYTES_PER_STREAM):
+    captured = {'stdout': bytearray(), 'stderr': bytearray()}
+    truncated = False
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        with DefaultSelector() as selector:
+            selector.register(process.stdout, EVENT_READ, 'stdout')
+            selector.register(process.stderr, EVENT_READ, 'stderr')
+            # Drain both streams so the child can exit and report its status even after the cap.
+            while selector.get_map():
+                for pipe, _ in selector.select():
+                    chunk = os.read(pipe.fd, 4096)
+                    if not chunk:
+                        selector.unregister(pipe.fileobj)
+                        continue
+                    buffer = captured[pipe.data]
+                    limit = stdout_limit if pipe.data == 'stdout' else DIAGNOSTIC_BYTES_PER_STREAM
+                    remaining = limit - len(buffer)
+                    buffer.extend(chunk[:remaining])
+                    truncated |= len(chunk) > remaining
+        returncode = process.wait()
+    return {'command': command, 'returncode': returncode,
+            **{name: data.decode('utf-8', errors='replace') for name, data in captured.items()},
+            'diagnostics_truncated': truncated}
+
+
+def expected_timestamps(name, header):
+    history = re.search(r'\.h\.(\d{4})-(\d{2})\.nc$', name)
+    if history:
+        year, month = map(int, history.groups())
+        days = monthrange(year, month)[1]
+        if month == 2 and re.search(r'\btime:calendar\s*=\s*"(?:noleap|365_day)"', header):
+            days = 28
+        return [datetime(year, month, day) for day in range(1, days + 1)]
+    restart = re.search(r'\.r\.(\d{4}-\d{2}-\d{2})-(\d{5})\.nc$', name)
+    if restart:
+        day, second = restart.groups()
+        if int(second) < 86400:
+            return [datetime.fromisoformat(day) + timedelta(seconds=int(second))]
+    raise ValueError('Expected a history filename ending in .h.YYYY-MM.nc or a restart filename ending in '
+                     '.r.YYYY-MM-DD-SSSSS.nc with seconds since midnight.')
+
+
+def validate_outputs(run, expected, *, hash_outputs=False):
+    errors = []
+    hashes = {}
+    if not expected:
+        errors.append('No expected outputs were listed in the run manifest.')
+    for name in expected:
+        path = run / 'output' / name
+        if not path.is_file():
+            errors.append(f'Missing output: {name}')
+            continue
+        history = '.h.' in name
+        coordinate = 'time' if history else 'restart_time'
+        result = capture_diagnostics(['ncdump', '-i', '-v', coordinate, str(path)],
+                                     stdout_limit=OUTPUT_METADATA_BYTES)
+        if result['returncode']:
+            detail = result['stderr'].strip() or f'ncdump exited with status {result["returncode"]}.'
+            if result['diagnostics_truncated']:
+                detail += ' [diagnostics truncated]'
+            errors.append(f'{name}: {detail}')
+            continue
+        if result['diagnostics_truncated']:
+            errors.append(f'{name}: NetCDF header and timestamps exceed the validation output limit.')
+            continue
+
+        header, _, data = result['stdout'].partition('\ndata:\n')
+        required = ('reachID', 'basinID', 'time_bounds', 'basRunoff', 'instRunoff',
+                    'dlayRunoff') if history else ('reachID', 'history_file', 'history_time')
+        variables = set(re.findall(r'^\s*\w+\s+(\w+)\s*[(;]', header, flags=re.M))
+        missing = set(required) - variables
+        if history and not ({'RoutedRunoff', 'DWroutedRunoff'} & variables):
+            missing.add('RoutedRunoff or DWroutedRunoff')
+        if missing:
+            errors.append(f'{name}: missing variables: {", ".join(sorted(missing))}')
+        try:
+            timestamps = expected_timestamps(name, header)
+            actual = [datetime.fromisoformat(value) for value in re.findall(
+                r'"(\d{4}-\d{2}-\d{2}(?:T\d{2}(?::\d{2}(?::\d{2}(?:\.\d+)?)?)?)?)"', data)]
+        except ValueError as error:
+            errors.append(f'{name}: {error}')
+            continue
+        if actual != timestamps:
+            errors.append(f'{name}: expected {len(timestamps)} timestamp(s) '
+                          f'from {timestamps[0]} to {timestamps[-1]}, found {len(actual)} timestamp(s)'
+                          + (f' from {actual[0]} to {actual[-1]}' if actual else ''))
+        if hash_outputs:
+            hashes[name] = checksum(path)
+    return {'status': 'FAIL' if errors else 'PASS', 'errors': errors, 'output_sha256': hashes}
+
+
 def compare_file(candidate, reference, entry):
-    for flags in ('-dsfN', '-mf'):
-        command = ['nccmp', flags, str(candidate), str(reference)]
-        result = subprocess.run(command, capture_output=True, text=True)
-        entry['checks'].append({'command': command, 'returncode': result.returncode,
-                                'stdout': result.stdout, 'stderr': result.stderr})
-    entry['status'] = 'PASS' if all(c['returncode'] == 0 for c in entry['checks']) else 'FAIL'
+    for flags in ('-dsN', '-m'):
+        check = capture_diagnostics(['nccmp', flags, str(candidate), str(reference)])
+        returncode = check['returncode']
+        check['status'] = {0: 'PASS', 1: 'MISMATCH'}.get(returncode, 'ERROR')
+        if returncode == 1:
+            check['stopped_at_first_mismatch'] = True
+        elif returncode < 0:
+            check['error'] = f'Comparator terminated by signal {-returncode}.'
+        elif returncode:
+            check['error'] = f'Comparator exited with status {returncode}.'
+        entry['checks'].append(check)
+    entry['status'] = 'PASS' if all(c['status'] == 'PASS' for c in entry['checks']) else 'FAIL'
 
 
 def compare_history(candidate, reference, entry):
@@ -400,32 +502,148 @@ def comparison_status(results):
     return 'NOT_VALIDATED' if 'NOT_VALIDATED' in statuses else 'PASS'
 
 
+def pbs_completion(job_id, previous):
+    if previous.get('job_id') == job_id and previous.get('state') == 'F' and isinstance(previous.get('exit_status'), int):
+        return previous
+    evidence = {'job_id': job_id}
+    if not job_id:
+        evidence['reason'] = 'No PBS job ID was recorded.'
+        return evidence
+    try:
+        result = subprocess.run(['qstat', '-xf', job_id], capture_output=True, text=True, timeout=10)
+    except FileNotFoundError:
+        evidence['reason'] = 'qstat is unavailable.'
+        return evidence
+    except subprocess.TimeoutExpired:
+        evidence['reason'] = 'The PBS job lookup timed out.'
+        return evidence
+    except OSError as error:
+        evidence['reason'] = f'qstat could not be run: {error}'
+        return evidence
+    if result.returncode:
+        detail = result.stderr.strip()[:DIAGNOSTIC_BYTES_PER_STREAM]
+        evidence['reason'] = 'PBS job history is unavailable.' + (f' {detail}' if detail else '')
+        return evidence
+    fields = dict(re.findall(r'(?m)^[ \t]*(job_state|Exit_status)[ \t]*=[ \t]*(\S+)', result.stdout))
+    evidence['state'] = fields.get('job_state')
+    exit_status = fields.get('Exit_status', '')
+    if evidence['state'] == 'F' and re.fullmatch(r'-?\d+', exit_status):
+        evidence['exit_status'] = int(exit_status)
+        evidence['checked_utc'] = datetime.now(timezone.utc).isoformat()
+    elif evidence['state']:
+        evidence['reason'] = f'PBS has no terminal exit status for job state {evidence["state"]}.'
+    else:
+        evidence['reason'] = 'PBS did not return a job state.'
+    return evidence
+
+
+def model_completion(path):
+    with path.open('rb') as stream:
+        size = stream.seek(0, os.SEEK_END)
+        stream.seek(max(0, size - MODEL_LOG_TAIL_BYTES))
+        tail = stream.read(MODEL_LOG_TAIL_BYTES).decode('utf-8', errors='replace')
+    completed = False
+    for line in reversed(tail.splitlines()):
+        line = line.strip()
+        if line == 'SUCCESSFUL EXECUTION':
+            completed = True
+        elif completed:
+            fields = line.split()
+            if len(fields) == 5 and len(fields[0]) == 4 and all(re.fullmatch(r'\d+', field) for field in fields):
+                return completed, datetime(*map(int, fields))
+    return completed, None
+
+
+def validate_execution(run, report):
+    evidence = {}
+    execution_path = run / 'execution.json'
+
+    def outcome(status, reason):
+        evidence['reason'] = reason
+        return status, evidence
+
+    if not execution_path.is_file():
+        if report['execution'] == 'FAIL':
+            return outcome('FAIL', 'The runner reported an error before recording model execution.')
+        return outcome('NOT_RUN', 'No model execution was recorded.')
+
+    execution = read(execution_path)
+    evidence['model_state'] = state = execution.get('state')
+    evidence['model_exit_code'] = model_exit_code = execution.get('returncode')
+    previous = report.get('execution_validation', {}).get('pbs', {})
+    evidence['pbs'] = scheduler = pbs_completion(execution.get('pbs_job_id'), previous)
+    pbs_exit_code = scheduler.get('exit_status')
+    if model_exit_code is not None and model_exit_code != 0:
+        return outcome('FAIL', f'The model exited with code {model_exit_code}.')
+    if pbs_exit_code is not None and pbs_exit_code != 0:
+        return outcome('FAIL', f'PBS reported exit status {pbs_exit_code} for the simulation job.')
+    if state != 'FINISHED' or model_exit_code != 0:
+        if report['execution'] == 'FAIL':
+            return outcome('FAIL', 'The runner reported an error before recording the model exit code.')
+        return outcome('NOT_VALIDATED', 'The runner has not recorded a completed model process.')
+
+    try:
+        control = (run / 'settings/run.control').read_text()
+        end_time = next((value.strip() for key, value in CONTROL_KEY.findall(control) if key == 'sim_end'), '')
+        expected = datetime.fromisoformat(end_time)
+    except (OSError, ValueError):
+        return outcome('NOT_VALIDATED', 'The configured end time could not be read from settings/run.control.')
+    evidence['expected_end'] = expected.isoformat(sep=' ')
+    try:
+        completed, last_time = model_completion(run / 'logs/model.log')
+    except (OSError, ValueError):
+        return outcome('NOT_VALIDATED', 'The completion evidence could not be read from logs/model.log.')
+    evidence['model_completion_marker'] = completed
+    if last_time is not None:
+        evidence['last_logged_timestep'] = last_time.isoformat(sep=' ')
+    if not completed or last_time is None:
+        return outcome('NOT_VALIDATED', 'The model log lacks a completion marker or final timestep.')
+    if expected.tzinfo is not None:
+        return outcome('NOT_VALIDATED', 'The model log does not record a time zone.')
+    if last_time != expected.replace(second=0, microsecond=0):
+        return outcome('FAIL', 'The final logged timestep differs from the configured end time.')
+    if expected.second or expected.microsecond:
+        return outcome('NOT_VALIDATED', 'The model log records timesteps to minute precision.')
+    if pbs_exit_code is None:
+        return outcome('NOT_VALIDATED', scheduler['reason'])
+    return outcome('PASS', 'The model and PBS exited successfully and the final timestep matched the configured end time.')
+
+
+def read_report_for_comparison(path):
+    with path.open('rb') as stream:
+        contents = stream.read(REPORT_HEADER_BYTES + 1)
+    if len(contents) <= REPORT_HEADER_BYTES:
+        return json.loads(contents)
+    # Keep execution evidence when the file diagnostics are too large to read.
+    header, separator, _ = contents.partition(b'\n  "file_comparisons":')
+    if not separator:
+        header, separator, _ = contents.partition(b'\n  "comparator_version":')
+    if not separator:
+        raise ValueError(f'Could not read the header of the oversized comparison report: {path}')
+    return json.loads(header.rstrip().removesuffix(b',') + b'\n}')
+
+
 def compare(args):
     run = Path(args.run).resolve()
     manifest = read(run / 'manifest.json')
     if manifest.get('run_type') == 'baseline_candidate':
         raise ValueError('Use compare_outputs with a test run. See README.md for comparing two baselines.')
-    report = read(run / 'comparison.json')
+    report = read_report_for_comparison(run / 'comparison.json')
+    report['execution'], report['execution_validation'] = validate_execution(run, report)
     if not shutil.which('nccmp') or not shutil.which('ncdump'):
         raise ValueError('nccmp and ncdump must be available in PATH.')
-    report['comparator_version'] = subprocess.run(['nccmp', '-V'], capture_output=True, text=True).stdout.strip()
-    validation = []
-    for name in manifest['expected_outputs']:
-        candidate = run / 'output' / name
-        if not candidate.is_file():
-            validation.append('Missing output: ' + name)
-        else:
-            check = subprocess.run(['ncdump', '-h', str(candidate)], capture_output=True, text=True)
-            if check.returncode:
-                validation.append('Unreadable output: ' + name + ': ' + check.stderr)
-    report['output_validation'] = 'FAIL' if validation else 'NOT_VALIDATED'
-    report['output_errors'] = validation
+    version = capture_diagnostics(['nccmp', '-V'])
+    report['comparator_version'] = (version['stdout'] or version['stderr']).strip()
+    validation = validate_outputs(run, manifest['expected_outputs'])
+    report['output_validation'] = validation['status']
+    report['output_errors'] = validation['errors']
     baseline = manifest['baseline']
     results = []
     candidate_ranks = manifest.get('resources', {}).get('mpi_tasks')
     reference_ranks = None
-    report['limitations'] = [item for item in report.get('limitations', [])
-                             if item != 'Cross-MPI reach alignment is not yet implemented.']
+    obsolete_limitations = {'Time coverage and expected variables are not yet validated.',
+                            'Cross-MPI reach alignment is not yet implemented.'}
+    report['limitations'] = [item for item in report.get('limitations', []) if item not in obsolete_limitations]
     if baseline:
         reference_ranks = baseline.get('mpi_tasks')
         if reference_ranks is None:

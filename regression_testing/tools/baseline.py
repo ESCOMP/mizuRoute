@@ -1,6 +1,5 @@
 """Build and stage a reference simulation from a local Git tag."""
-from calendar import monthrange
-from datetime import date, datetime
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -11,7 +10,7 @@ import sys
 
 from control_compatibility import render_control
 from workflow import (ROOT, checksum, env_setting, execute, prepare, read, resolve_account,
-                      runs_directory, token, toolchain_profile, write)
+                      runs_directory, token, toolchain_profile, validate_outputs, write)
 
 def checked(command, **kwargs):
     result = subprocess.run(command, text=True, check=False, **kwargs)
@@ -215,47 +214,6 @@ def build(run, manifest):
     write(run / 'manifest.json', manifest)
 
 
-def validate_outputs(run, expected):
-    errors = []
-    hashes = {}
-    for name in expected:
-        path = run / 'output' / name
-        history = '.h.' in name
-        coordinate = 'time' if history else 'restart_time'
-        result = subprocess.run(['ncdump', '-i', '-v', coordinate, str(path)],
-                                text=True, capture_output=True)
-        if result.returncode:
-            errors.append(f'{name}: {result.stderr.strip()}')
-            continue
-        header, _, data = result.stdout.partition('\ndata:\n')
-        required = ('reachID', 'basinID', 'time_bounds', 'basRunoff', 'instRunoff',
-                    'dlayRunoff') if history else ('reachID', 'history_file', 'history_time')
-        variables = set(re.findall(r'^\s*\w+\s+(\w+)\s*[(;]', header, flags=re.M))
-        missing = set(required) - variables
-        if history and not ({'RoutedRunoff', 'DWroutedRunoff'} & variables):
-            missing.add('RoutedRunoff or DWroutedRunoff')
-        if missing:
-            errors.append(f'{name}: missing variables: {", ".join(sorted(missing))}')
-        stamp = name.split('.h.' if history else '.r.')[1]
-        if history:
-            year, month = map(int, stamp[:7].split('-'))
-            days = monthrange(year, month)[1]
-            if month == 2 and re.search(r'\btime:calendar\s*=\s*"(?:noleap|365_day)"', header):
-                days = 28
-            dates = [date(year, month, day).isoformat()
-                     for day in range(1, days + 1)]
-        else:
-            dates = [stamp[:10]]
-        actual = [datetime.fromisoformat(value) for value in re.findall(
-            r'"(\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?)?)"', data)]
-        if actual != [datetime.fromisoformat(value) for value in dates]:
-            errors.append(f'{name}: expected {len(dates)} timestamp(s) at midnight '
-                          f'from {dates[0]} to {dates[-1]}, found {len(actual)} timestamp(s)'
-                          + (f' from {actual[0]} to {actual[-1]}' if actual else ''))
-        hashes[name] = checksum(path)
-    return {'status': 'FAIL' if errors else 'PASS', 'errors': errors, 'output_sha256': hashes}
-
-
 def baseline_job(args):
     run = Path(args.run).resolve()
     if not os.environ.get('PBS_JOBID'):
@@ -268,7 +226,7 @@ def baseline_job(args):
     build(run, manifest)
     if execute(args):
         return 1
-    validation = validate_outputs(run, manifest['expected_outputs'])
+    validation = validate_outputs(run, manifest['expected_outputs'], hash_outputs=True)
     write(run / 'baseline_validation.json', validation)
     for error in validation['errors']:
         print(error, file=sys.stderr)
