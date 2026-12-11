@@ -1,0 +1,9 @@
+{
+  "release_control_additions": {
+    "runoffMin": {
+      "introduced_in": "v3.1.0",
+      "legacy_value": 1e-15
+    }
+  },
+  "release_control_removals": {}
+}

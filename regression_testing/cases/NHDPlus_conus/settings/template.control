@@ -1,0 +1,124 @@
+! Reusable case template. Adjust settings in the run control for individual tests.
+! ****************************************************************************************************************************
+! ****************************************************************************************************************************
+! ***** DEFINITION OF MODEL CONTROL INFORMATION ******************************************************************************
+! ****************************************************************************************************************************
+! ****************************************************************************************************************************
+! Note: lines starting with "!" are treated as comment lines -- there is no limit on the number of comment lines.
+!    lines starting with <xxx> are read till "!"
+!       Do not inclue empty line without !
+!
+!       Followings are example of control options.  if valid variables are inserted, they are default values.
+!       
+!       Compatible with v3.0.0     
+!
+! ****************************************************************************************************************************
+! RUN CONTROL
+! --------------------------
+<case_name>             NHDPlus_conus                                ! simulation name - used for output netcdf name 
+<sim_start>             1951-01-01                                   ! time of simulation start (year-month-day)
+<sim_end>               1951-12-31                                   ! time of simulation end (year-month-day)
+<restart_write>         monthly                                      ! restart write option. never, last, yearly, monthly, daily, specified (need to specify date with <restart_date> 
+<restart_month>         1                                            ! restart periodic drop off month 
+<restart_day>           1                                            ! restart day (periodic restart write) 
+<restart_date>          1980-08-31 00:00:00                          ! restart date 
+!<fname_state_in>        hybrid.r.1951-01-15-00000.nc                ! filename for the channel states. For cold star, put "empyt",or comment out or remove this line
+<newFileFrequency>      monthly                                      ! output netcdf frequency
+<outputFrequency>       daily                                        ! output frequency (integer for multiple of simulation time step or daily, monthly or yearly) 
+<histTimeStamp_offset>  43200                                        ! time stamp offset [second] from a start of time step
+<dt_qsim>               86400                                        ! time interval [sec] of the runoff
+! ****************************************************************************************************************************
+! ROUTE options
+! --------------------------
+<route_opt>             5                                           ! option for routing schemes 1->IRF, 2->KWT, 3->KW, 4->MC, 5->DW otherwise error 
+<doesBasinRoute>        1                                            ! basin routing?  0-> no, 1-> basin UH
+<hw_drain_point>        2                                            ! runoff pour point in reach. 1->top, 2->bottom 
+<floodplain>            T                                            ! T -> add floodplain 
+<hydGeometryOption>     1                                            ! 1-> compute
+<checkMassBalance>      F                                            ! Check water balance over entire domain 
+!<min_length_route>      100                                         !
+! ****************************************************************************************************************************
+! output options
+! --------------------------
+!<outputNameOption>      Generic                                      ! output name option 
+<basRunoff>             F                                            ! output variable option
+<instRunoff>            F                                            ! output variable option
+<dlayRunoff>            F                                            ! output variable option
+<sumUpstreamRunoff>     F                                            ! output variable option
+<IRFroutedRunoff>       T                                            ! output variable option
+<KWTroutedRunoff>       T                                            ! output variable option
+<KWroutedRunoff>        T                                            ! output variable option
+<MCroutedRunoff>        T                                            ! output variable option
+<DWroutedRunoff>        T                                            ! output variable option
+<IRFvolume>             T                                            ! output variable option
+<KWTvolume>             T                                            ! output variable option
+<KWvolume>              T                                            ! output variable option
+<MCvolume>              T                                            ! output variable option
+<DWvolume>              T                                            ! output variable option
+!<KWfloodVolume>         T                                            ! output variable option
+!<MCfloodVolume>         T                                            ! output variable option
+!<DWfloodVolume>         T                                            ! output variable option
+<outputInflow>          F                                            ! output variable option
+! ****************************************************************************************************************************
+! DEFINE DIRECTORIES
+! --------------------------
+<ancil_dir>             ./ancillary_data/                            ! directory containing ancillary data (river segment data)
+<input_dir>             ./input/                                     ! directory containing input data
+<output_dir>            ./output/                                    ! directory containing output data
+! ****************************************************************************************************************************
+! DEFINE FINE NAME AND DIMENSIONS
+! ---------------------------------------
+<fname_ntopOld>         ntopo_nhdplus_conus_pfaf.nc                  ! name of netCDF containing river segment data 
+<dname_sseg>            linkDim                                      ! dimension name of the stream segments
+<dname_nhru>            hru                                          ! dimension name of the HRUs
+! ****************************************************************************************************************************
+! DEFINE DESIRED VARIABLES FOR THE NETWORK TOPOLOGY
+! ---------------------------------------------------------
+<seg_outlet>            -9999                                        ! seg_id of outlet streamflow segment -9999 for all segments 
+! ****************************************************************************************************************************
+! DEFINE RUNOFF FILE
+! ----------------------------------
+<fname_qsim>            Livneh_L14_CONUS.hist.total_runoff.1951.nc   ! name of netCDF containing the HRU runoff
+<vname_qsim>            total_runoff                                 ! name of HRU runoff variable
+<vname_time>            Time                                         ! name of time variable in the runoff file
+<dname_time>            Time                                         ! name of time dimension 
+<dname_xlon>            longitude                                    ! name of x(j) dimension 
+<dname_ylat>            latitude                                     ! name of y(i) dimension
+<units_qsim>            mm/day                                       ! units of runoff
+<dt_ro>                 86400                                        ! time interval of the runoff
+! ****************************************************************************************************************************
+! DEFINE RUNOFF MAPPING FILE 
+! ----------------------------------
+<is_remap>              T                                            ! logical whether or not runnoff needs to be mapped to river network HRU 
+<fname_remap>           spatialweights_livneh6km_NHDPlus2_mod.nc     ! name of netCDF containing poly-poly mapping data 
+<vname_hruid_in_remap>  polyid                                       ! name of variable contating areal weights of runoff HRUs within each river network HRU 
+<vname_weight>          weight                                       ! name of variable contating areal weights of runoff HRUs within each river network HRU 
+<vname_num_qhru>        overlaps                                     ! name of variable containing numbers of runoff HRUs within each river network HRU 
+<vname_i_index>         i_index                                      ! name of ylat index
+<vname_j_index>         j_index                                      ! name of xlon index
+<dname_hru_remap>       polyid                                       ! name of hru dimension name
+<dname_data_remap>      data                                         ! name of data dimension name
+! ****************************************************************************************************************************
+! Spatially constant parameter Namelist name
+! ---------------------------
+<param_nml>             param.nml.default                            ! namelist parameters
+! ****************************************************************************************************************************
+! Dictionary to map variable names
+! ---------------------------
+<varname_area>          HRU_AREA                                     ! name of variable holding hru area
+<varname_length>        Length                                       ! name of variable holding segment length
+<varname_slope>         So                                           ! name of variable holding segment slope
+<varname_HRUid>         idFeature                                    ! name of variable holding HRU id
+<varname_hruSegId>      hru2seg                                      ! name of variable holding the stream segment below each HRU  
+<varname_segId>         link                                         ! name of variable holding the ID of each stream segment  
+<varname_downSegId>     to                                           ! name of variable holding the ID of the next downstream segment
+<varname_width>         BtmWdth                                      ! name of variable holding channel width 
+!<varname_depth>         depth                                       ! name of variable holding the ID of the next downstream segment
+!<varname_man_n>         man_n                                       ! name of channel manning n
+! ****************************************************************************************************************************
+! PIO netcdf type 
+! ---------------------------
+<pio_netcdf_type>       pnetcdf                                      ! pnetcdf or netcdf 
+! ****************************************************************************************************************************
+! ****************************************************************************************************************************
+! ****************************************************************************************************************************

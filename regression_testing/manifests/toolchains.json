@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "toolchains": {
+    "intel_cray-mpich": {
+      "make_compiler": "intel",
+      "mpi_fortran": "mpif90",
+      "launcher": [
+        "mpiexec",
+        "-n"
+      ],
+      "modules": [
+        "ncarenv/24.12",
+        "craype/2.7.31",
+        "intel-oneapi/2024.2.1",
+        "ncarcompilers/1.0.0",
+        "cmake/3.26.6",
+        "netcdf/4.9.2",
+        "cray-mpich/8.1.29",
+        "parallel-netcdf/1.14.0"
+      ]
+    },
+    "gnu_openmpi": {
+      "make_compiler": "gnu",
+      "mpi_fortran": "mpif90",
+      "launcher": [
+        "mpiexec",
+        "-n"
+      ],
+      "modules": [
+        "ncarenv/24.12",
+        "gcc/12.4.0",
+        "netcdf/4.9.2",
+        "openmpi/5.0.7",
+        "parallel-netcdf/1.14.0",
+        "ncarcompilers/1.0.0",
+        "craype/2.7.31",
+        "cmake/3.26.6"
+      ]
+    }
+  }
+}

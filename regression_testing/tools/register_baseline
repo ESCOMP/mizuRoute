@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+import argparse
+from datetime import datetime, timezone
+import fcntl
+from pathlib import Path
+
+from workflow import ROOT, checksum, entry, read, token, write
+
+
+def register(run):
+    manifest = read(run / 'manifest.json')
+    if manifest.get('run_type') != 'baseline_candidate' or not manifest.get('release_tag'):
+        raise ValueError('Choose a baseline run generated from a release tag.')
+    try:
+        baseline_id = token(manifest['run_id'])
+    except argparse.ArgumentTypeError as error:
+        raise ValueError(f'Invalid baseline run metadata. {error}') from error
+    if not manifest.get('candidate_commit'):
+        raise ValueError('The run manifest must record the release commit.')
+
+    validation_path = run / 'baseline_validation.json'
+    if not validation_path.is_file():
+        raise ValueError('This baseline has no validation report. Check the PBS job and logs.')
+    validation = read(validation_path)
+    if validation['status'] != 'PASS':
+        raise ValueError('Baseline output validation must pass before registration.')
+    names = manifest['expected_outputs']
+    if not names or any(not name or Path(name).name != name or name in ('.', '..') for name in names):
+        raise ValueError('Expected outputs must list filenames in the run output directory.')
+    hashes = validation['output_sha256']
+    if set(names) != set(hashes):
+        raise ValueError('The validation report does not cover the expected outputs.')
+
+    output = (run / 'output').resolve()
+    catalog_path = ROOT / 'manifests/baselines.json'
+    record = {key: manifest[key] for key in ('case', 'variant', 'configuration',
+                                             'toolchain_id', 'toolchain', 'release_tag', 'candidate_commit')}
+    record.update(status='approved', output_directory=str(output), files={name: name for name in names},
+                  output_sha256=hashes, mpi_tasks=manifest['resources']['mpi_tasks'])
+
+    with catalog_path.with_name('.baselines.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        catalog = read(catalog_path)
+        if baseline_id in catalog['baselines']:
+            raise ValueError(f'Baseline ID {baseline_id} is already registered.')
+        for name in names:
+            verify_checksum(output / name, hashes[name])
+        verify_checksum(run / 'settings/run.control', manifest['control_sha256'])
+        for relative, asset in manifest['assets'].items():
+            path = Path(relative)
+            if path.is_absolute() or '..' in path.parts:
+                raise ValueError(f'Invalid run input path: {relative}')
+            if path.suffix != '.nc':
+                verify_checksum(run / path, asset['sha256'])
+        record['registered_utc'] = datetime.now(timezone.utc).isoformat()
+        catalog['baselines'][baseline_id] = record
+        write(catalog_path, catalog)
+
+    print(f'Registered baseline {baseline_id} at {run}')
+    print(f'Select it with --baseline {baseline_id}.')
+
+
+def verify_checksum(path, expected_hash):
+    if checksum(path) != expected_hash:
+        raise ValueError(f'File has changed since the baseline run: {path}')
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Register a validated baseline in its run directory.')
+    parser.add_argument('run_directory', type=Path, help='Completed baseline run directory.')
+    register(parser.parse_args().run_directory.expanduser().resolve(strict=True))
+
+
+if __name__ == '__main__':
+    entry(main)
