@@ -61,10 +61,6 @@ varname_islake = "lake" # name of variable holding the islake flage (1=lake, 0=r
 varname_lakeModelType = "lake_type" # name of varibale holding lake type (0=endo, 1=Doll, 2=Hanasaki, 3=HYPE)
 LakeInputOption = 2 # fluxes for lake simulation; 0->evaporation+precipitation (default), 1->runoff, 2->evaporation+precipitation+runoff
 # ****************************************************************************************************************************
-# Namelist file name 
-# ---------------------------
-param_nml = "PARAMETER_NML" # Namelist name containing spatially constant parameter values
-# ****************************************************************************************************************************
 # output options
 # ---------------------------
 # NOTE:  discharge and volume output options
