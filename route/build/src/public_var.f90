@@ -205,7 +205,7 @@ MODULE public_var
   real(dp)             ,public    :: tscale               = 86400           ! scaling factor for the time delay histogram [sec]
   real(dp)             ,public    :: velo                 = 1.5_dp          ! velocity [m/s] for Saint-Venant equation
   real(dp)             ,public    :: diff                 = 5000._dp        ! diffusivity [m2/s] for Saint-Venant equation
-  real(dp)             ,public    :: mann_n               = 0.05            ! manning's roughness coefficient [-]
+  real(dp)             ,public    :: mann_n               = 0.05_dp         ! manning's roughness coefficient [-]
   real(dp)             ,public    :: wscale               = 0.001_dp        ! scaling factor for river width [-]
   real(dp)             ,public    :: dscale               = 0.000045        ! scaling factor for river bankful depth [-]
   real(dp)             ,public    :: floodplainSlope      = 1000            ! floodplain down slope h:v=slope:1 [-]
