@@ -152,7 +152,7 @@ CONTAINS
   if (masterproc) then
     write(iulog,'(A)') '!!!!!!! WARNINIG !!!!!!!!!'
     write(iulog,'(A)') 'namelist (default name: param.nml.default) including spatially constant parameters has been removed.'
-    write(iulog,'(A)') 'Those parameters can be defined in control file now.'
+    write(iulog,'(A)') 'Th parameters defined in param.nml.default can be defined in control file now.'
     write(iulog,'(A)') 'If not defined in control file, default values defined in public.90 are used.'
   end if
 
