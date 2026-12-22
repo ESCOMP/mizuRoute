@@ -151,9 +151,12 @@ CONTAINS
 
   if (masterproc) then
     write(iulog,'(A)') '!!!!!!! WARNINIG !!!!!!!!!'
-    write(iulog,'(A)') 'namelist (default name: param.nml.default) including spatially constant parameters has been removed.'
-    write(iulog,'(A)') 'Th parameters defined in param.nml.default can be defined in control file now.'
-    write(iulog,'(A)') 'If not defined in control file, default values defined in public.90 are used.'
+    write(iulog,'(A)') 'Reading spatially constant parameters from a namelist file is no longer supported ' // &
+                       '(./input/param.nml.default or ./ancillary_data/param.nml.default).'
+    write(iulog,'(A)') 'Please Remove the line containing "<param_nml>  param.nml.default !" from your control file.'
+    write(iulog,'(A)') 'You can now define spatially constant parameters in the control file.'
+    write(iulog,'(A)') 'If they are not defined in control file, default values defined in public.90 are used.'
+
   end if
 
   call popMetadat(ierr,cmessage)
