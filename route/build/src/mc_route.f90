@@ -328,6 +328,7 @@ CONTAINS
            ck       = celerity(abs(Qbar), depth, r_width, side_slope, r_slope, r_man_n, zf=fldp_slope, bankDepth=r_depth)
 
            X = 0.5*(1.0 - Qbar/(topWidth*r_slope*ck*rlength))         ! X factor for descreterized kinematic wave equation
+           X = max(0._dp, X)                                            ! keep X in [0,0.5]; X<0 on flat/wide reaches can leave water in the reach
            Cn = ck*dTsub/rlength                                        ! Courant number [-]
 
            C0 = (-X+Cn*(1-Y))/(1-X+Cn*(1-Y))
