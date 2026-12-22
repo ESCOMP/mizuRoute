@@ -17,21 +17,31 @@ conda activate npl-2024a
 python --version
 ```
 
-From the mizuRoute sandbox root:
+From the mizuRoute sandbox root, run this to get argument helps:
 
 ```bash
-tools/ctl_to_toml/settings_converter path/to/settings.control
-tools/ctl_to_toml/settings_converter --verbose path/to/settings.toml
 tools/ctl_to_toml/settings_converter --help
 ```
 
-You can also run the script with `python3`, or add `tools/ctl_to_toml` to your `PATH` to use `settings_converter` directly. It works from any working directory within the sandbox checkout or outside it.
+To convert legacy control to toml format: 
+
+```bash
+tools/ctl_to_toml/settings_converter path/to/settings.control
+```
+
+To convert toml to legacy control: 
+
+```bash
+tools/ctl_to_toml/settings_converter path/to/settings.toml
+```
+
+You can add `tools/ctl_to_toml` to your `PATH` to use `settings_converter` from any working directory within the sandbox checkout or outside it.
 
 The output is saved beside the input with the opposite extension (`.control` -> `.toml` or `.toml` -> `.control`). Existing files are never overwritten: the converter tries `settings.toml`, `settings_YYYYMMDD.toml`, `settings_YYYYMMDD_1.toml`, and increasing numbers. Dates use the machine's local date. The same rule applies to `.control` output. Successful conversion is silent by default; `-v`/`--verbose` logs progress and the output path to stderr. Errors always go to stderr with a nonzero exit status.
 
 Standalone comments, section headings, blank lines, inline comment text, and setting order are preserved. Comment delimiters change between `!` and `#`; alignment and numeric spelling may change. Integers remain integers and floating-point values remain floats, including scientific notation. Legacy `T`/`F` become TOML `true`/`false`; legacy logical spellings `true`, `false`, `.true.`, and `.false.` are also accepted. Date and time values become strings.
 
-The legacy `<route_opt>` value is a sequence of routing method digits. When converting to TOML, the converter moves leading zeros to the end so runoff accumulation stays enabled. For example, `<route_opt> 012345` becomes `route_opt = 123450`, which selects all six methods. A value of `0` alone stays `0`. Currently toml store route_opt as integer, and in mizuRoute, read this as integer first and then converted to character. In future, the toml reader in mizuROute could be revised to read `route_opt` as charcter may be simplified and a user is required to specify this as string (e.g., '01234' etc.).  
+The legacy `<route_opt>` value is a sequence of routing method digits. When converting to TOML, the converter moves leading zeros to the end so runoff accumulation stays enabled. For example, `<route_opt> 012345` becomes `route_opt = 123450`, which selects all six methods. A value of `0` alone stays `0`. Currently toml store route_opt as integer, and in mizuRoute, read this as integer first and then converted to character. In future, the toml reader in mizuRoute could be revised to read `route_opt` as charcter and a user will be required to specify this as string (e.g., '01234' etc.).  
 
 For most legacy settings, the converter infers the type from the text of the value. mizuRoute uses the setting name to determine its type. As a result, an unquoted value such as `<case_name> 0012` can become `case_name = 12` in TOML. **Review converted values that look like numbers or booleans but are meant to be strings.** To fix this issue, all the control keys are listed together with type in ascii file (json, or yaml?) and have converter read this key-type dictionary to properly convert legacy to toml.  
 
