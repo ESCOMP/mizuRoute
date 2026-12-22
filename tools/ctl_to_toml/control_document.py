@@ -1,10 +1,10 @@
 """CIME-independent parsing for flat mizuRoute settings documents."""
 
-from dataclasses import dataclass
-from datetime import date, datetime, time
 import json
 import re
 import tomllib
+from dataclasses import dataclass
+from datetime import date, datetime, time
 
 
 _NAME = re.compile(r"[A-Za-z0-9_-]+\Z")
@@ -15,8 +15,13 @@ _FLOAT = re.compile(
 )
 
 
-def parse_legacy_value(value):
-    """Infer a scalar type; explicitly quoted legacy values remain strings."""
+def parse_legacy_value(value: str) -> str | bool | int | float:
+    """Infer a scalar type from legacy value text.
+
+    Return a string for an explicitly double-quoted value or text that does
+    not match a supported logical or numeric spelling. Quoted values use
+    TOML string syntax and raise ValueError if the syntax is invalid.
+    """
     if value.startswith('"'):
         parsed = tomllib.loads("value = " + value)["value"]
         if not isinstance(parsed, str):
@@ -36,8 +41,14 @@ def parse_legacy_value(value):
     return value
 
 
-def _split_comment(text, marker, toml=False):
-    """Find a comment delimiter outside quoted strings (including TOML triples)."""
+def _split_comment(
+    text: str, marker: str, toml: bool = False
+) -> tuple[str, str | None]:
+    """Split text at the first comment delimiter outside a quoted string.
+
+    TOML allows single, double, and triple quotes. In a legacy value, only
+    a double quote at the start of the value opens a quoted string.
+    """
     quote = None
     index = 0
     while index < len(text):
@@ -52,9 +63,17 @@ def _split_comment(text, marker, toml=False):
         else:
             if text[index] == marker:
                 return text[:index], text[index + 1:]
-            if (text[index] == '"' and (toml or not text[:index].strip())) or (toml and text[index] == "'"):
-                char = text[index]
-                quote = char * 3 if toml and text.startswith(char * 3, index) else char
+            character = text[index]
+            opens_double_quote = character == '"' and (
+                toml or not text[:index].strip()
+            )
+            opens_single_quote = toml and character == "'"
+            if opens_double_quote or opens_single_quote:
+                triple_quote = character * 3
+                if toml and text.startswith(triple_quote, index):
+                    quote = triple_quote
+                else:
+                    quote = character
                 index += len(quote)
                 continue
         index += 1
@@ -65,20 +84,25 @@ def _split_comment(text, marker, toml=False):
 class Entry:
     """A blank line, comment, or scalar setting in source order."""
 
-    key: str = None
+    key: str | None = None
     value: object = None
-    comment: str = None
+    comment: str | None = None
     indent: str = ""
 
 
 class ControlDocument:
     """A settings document retaining comment text and its position among keys."""
 
-    def __init__(self, entries):
+    def __init__(self, entries: list[Entry]) -> None:
         self.entries = entries
 
     @classmethod
-    def parse(cls, text, suffix):
+    def parse(cls, text: str, suffix: str) -> "ControlDocument":
+        """Parse text as a .control or .toml document, as specified by suffix.
+
+        Return the settings and comments in source order. Raise ValueError
+        for an unsupported suffix, invalid input, or input with no settings.
+        """
         if suffix == ".control":
             entries = cls._parse_control(text)
         elif suffix == ".toml":
@@ -90,7 +114,7 @@ class ControlDocument:
         return cls(entries)
 
     @staticmethod
-    def _parse_control(text):
+    def _parse_control(text: str) -> list[Entry]:
         entries = []
         seen = set()
         for number, line in enumerate(text.splitlines(), 1):
@@ -124,7 +148,7 @@ class ControlDocument:
         return entries
 
     @staticmethod
-    def _parse_toml(text):
+    def _parse_toml(text: str) -> list[Entry]:
         # Validate the entire document first, including duplicate keys.
         parsed = tomllib.loads(text)
         entries = []
@@ -146,42 +170,63 @@ class ControlDocument:
                     try:
                         _, continuation = next(lines)
                     except StopIteration as error:
-                        raise ValueError(f"Line {number}: incomplete TOML setting") from error
+                        raise ValueError(
+                            f"Line {number}: incomplete TOML setting"
+                        ) from error
                     statement += "\n" + continuation
             if len(setting) != 1:
                 raise ValueError(f"Line {number}: expected a flat scalar setting")
             key, value = next(iter(setting.items()))
             if not _NAME.fullmatch(key) or isinstance(value, (dict, list)):
-                raise ValueError(f"Line {number}: only flat scalar settings are supported")
-            if isinstance(value, (datetime, date, time)):
-                value = value.isoformat(sep=" ") if isinstance(value, datetime) else value.isoformat()
+                raise ValueError(
+                    f"Line {number}: only flat scalar settings are supported"
+                )
+            if isinstance(value, datetime):
+                value = value.isoformat(sep=" ")
+            elif isinstance(value, (date, time)):
+                value = value.isoformat()
             _, comment = _split_comment(statement, "#", toml=True)
             entries.append(Entry(key, value, comment, indent))
         if len(parsed) != sum(entry.key is not None for entry in entries):
             raise ValueError("Only flat scalar settings are supported")
         return entries
 
-    def render(self, suffix):
-        """Serialize values and translate comment delimiters without losing text."""
+    def render(self, suffix: str) -> str:
+        """Return settings as TOML for .toml and as legacy text otherwise.
+
+        Translate comment delimiters while preserving their text. Raise
+        ValueError if a string cannot be written as an unquoted legacy value
+        or if the generated TOML fails validation.
+        """
         marker = "#" if suffix == ".toml" else "!"
         lines = []
         for entry in self.entries:
             if entry.key is None:
-                lines.append(entry.indent + (marker + entry.comment if entry.comment is not None else ""))
+                comment = marker + entry.comment if entry.comment is not None else ""
+                lines.append(entry.indent + comment)
                 continue
             value = entry.value
             if isinstance(value, bool):
-                formatted = ("true" if value else "false") if suffix == ".toml" else ("T" if value else "F")
+                if suffix == ".toml":
+                    formatted = "true" if value else "false"
+                else:
+                    formatted = "T" if value else "F"
             elif isinstance(value, (int, float)):
                 formatted = str(value)
             elif suffix == ".toml":
                 formatted = json.dumps(value, ensure_ascii=True)
             else:
                 formatted = value
-                # Legacy output cannot escape these characters without quotes.
-                # Refuse values that would be truncated or reinterpreted on read.
-                if any(char in formatted for char in "!\r\n") or formatted.startswith('"') or formatted != formatted.strip():
-                    raise ValueError(f"Setting {entry.key!r} cannot be represented as an unquoted legacy string")
+                # These values would be truncated or parsed as quoted strings.
+                if (
+                    any(character in formatted for character in "!\r\n")
+                    or formatted.startswith('"')
+                    or formatted != formatted.strip()
+                ):
+                    raise ValueError(
+                        f"Setting {entry.key!r} cannot be represented "
+                        "as an unquoted legacy string"
+                    )
             if suffix == ".toml":
                 line = f"{entry.indent}{entry.key} = {formatted}"
             else:
